@@ -15,9 +15,11 @@ import com.cloudwebrtc.webrtc.audio.AudioProcessingController;
 import com.cloudwebrtc.webrtc.audio.AudioSwitchManager;
 import com.cloudwebrtc.webrtc.utils.AnyThreadSink;
 import com.cloudwebrtc.webrtc.utils.ConstraintsMap;
+import com.cloudwebrtc.webrtc.video.ExternalVideoTrack;
 
 import org.webrtc.ExternalAudioProcessingFactory;
 import org.webrtc.MediaStreamTrack;
+import org.webrtc.VideoFrame;
 
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
 import io.flutter.embedding.engine.plugins.activity.ActivityAware;
@@ -67,6 +69,18 @@ public class FlutterWebRTCPlugin implements FlutterPlugin, ActivityAware, EventC
 
     public MediaStreamTrack getRemoteTrack(String trackId) {
         return methodCallHandler.getRemoteTrack(trackId);
+    }
+
+    public ExternalVideoTrack createExternalVideoTrack(String label, int width, int height, int fps) {
+        return methodCallHandler.createExternalVideoTrack(label, width, height, fps);
+    }
+
+    public void pushExternalVideoFrame(String trackId, VideoFrame frame) {
+        methodCallHandler.pushExternalVideoFrame(trackId, frame);
+    }
+
+    public void disposeExternalVideoTrack(String trackId) {
+        methodCallHandler.disposeExternalVideoTrack(trackId);
     }
 
     @Override

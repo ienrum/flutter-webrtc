@@ -41,6 +41,7 @@ import com.cloudwebrtc.webrtc.utils.ObjectType;
 import com.cloudwebrtc.webrtc.utils.PermissionUtils;
 import com.cloudwebrtc.webrtc.utils.Utils;
 import com.cloudwebrtc.webrtc.video.VideoCapturerInfo;
+import com.cloudwebrtc.webrtc.video.ExternalVideoTrack;
 import com.cloudwebrtc.webrtc.video.camera.CameraUtils;
 import com.cloudwebrtc.webrtc.video.camera.Point;
 import com.cloudwebrtc.webrtc.video.LocalVideoTrack;
@@ -78,6 +79,7 @@ import org.webrtc.RtpSender;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SessionDescription.Type;
+import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.JavaAudioDeviceModule;
@@ -88,6 +90,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,6 +117,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   private PeerConnectionFactory mFactory;
   private final Map<String, MediaStream> localStreams = new HashMap<>();
   private final Map<String, LocalTrack> localTracks = new HashMap<>();
+  private final Map<String, ExternalVideoTrack> externalVideoTracks = new HashMap<>();
   private final LongSparseArray<FlutterRTCVideoRenderer> renders = new LongSparseArray<>();
 
   public RecordSamplesReadyCallbackAdapter recordSamplesReadyCallbackAdapter;
@@ -170,6 +174,10 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   }
 
   void dispose() {
+    for (final ExternalVideoTrack track : externalVideoTracks.values()) {
+      track.dispose();
+    }
+    externalVideoTracks.clear();
     for (final MediaStream mediaStream : localStreams.values()) {
       streamDispose(mediaStream);
       mediaStream.dispose();
@@ -451,6 +459,23 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       case "createLocalMediaStream":
         createLocalMediaStream(result);
         break;
+      case "createExternalVideoTrack": {
+        String label = call.argument("label");
+        Integer width = call.argument("width");
+        Integer height = call.argument("height");
+        Integer fps = call.argument("fps");
+        ExternalVideoTrack track = createExternalVideoTrack(
+                label == null ? "external-video" : label,
+                width == null ? 960 : width,
+                height == null ? 540 : height,
+                fps == null ? 30 : fps);
+        if (track == null) {
+          resultError("createExternalVideoTrack", "failed to create external video track", result);
+        } else {
+          result.success(track.toMap());
+        }
+        break;
+      }
       case "getSources":
         getSources(result);
         break;
@@ -642,6 +667,12 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       case "trackDispose": {
         String trackId = call.argument("trackId");
         trackDispose(trackId);
+        result.success(null);
+        break;
+      }
+      case "disposeExternalVideoTrack": {
+        String trackId = call.argument("trackId");
+        disposeExternalVideoTrack(trackId);
         result.success(null);
         break;
       }
@@ -1620,6 +1651,87 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     return mediaStreamTrack;
   }
 
+  public synchronized ExternalVideoTrack createExternalVideoTrack(
+          String label,
+          int width,
+          int height,
+          int fps) {
+    if (mFactory == null) {
+      initialize(
+              false,
+              Options.ADAPTER_TYPE_UNKNOWN,
+              false,
+              Collections.singletonList("VP9"),
+              null,
+              Severity.LS_NONE,
+              null,
+              null);
+    }
+
+    if (mFactory == null) {
+      return null;
+    }
+
+    String streamId = getNextStreamUUID();
+    String trackId = getNextTrackUUID();
+    VideoSource source = mFactory.createVideoSource(false);
+    VideoTrack videoTrack = mFactory.createVideoTrack(trackId, source);
+    videoTrack.setEnabled(true);
+
+    MediaStream mediaStream = mFactory.createLocalMediaStream(streamId);
+    if (mediaStream == null) {
+      videoTrack.dispose();
+      source.dispose();
+      return null;
+    }
+    mediaStream.addTrack(videoTrack);
+
+    LocalVideoTrack localTrack = new LocalVideoTrack(videoTrack);
+    ExternalVideoTrack externalVideoTrack = new ExternalVideoTrack(
+            streamId,
+            trackId,
+            label,
+            width,
+            height,
+            fps,
+            source,
+            videoTrack);
+    externalVideoTrack.start();
+
+    localStreams.put(streamId, mediaStream);
+    synchronized (localTracks) {
+      localTracks.put(trackId, localTrack);
+    }
+    externalVideoTracks.put(trackId, externalVideoTrack);
+    return externalVideoTrack;
+  }
+
+  public synchronized void pushExternalVideoFrame(String trackId, org.webrtc.VideoFrame frame) {
+    ExternalVideoTrack track = externalVideoTracks.get(trackId);
+    if (track == null) {
+      Log.d(TAG, "pushExternalVideoFrame() external track is null");
+      return;
+    }
+    track.pushFrame(frame);
+  }
+
+  public synchronized void disposeExternalVideoTrack(String trackId) {
+    ExternalVideoTrack externalTrack = externalVideoTracks.remove(trackId);
+    if (externalTrack == null) {
+      trackDispose(trackId);
+      return;
+    }
+
+    MediaStream stream = localStreams.remove(externalTrack.streamId);
+    if (stream != null) {
+      stream.removeTrack(externalTrack.videoTrack);
+    }
+    synchronized (localTracks) {
+      localTracks.remove(trackId);
+    }
+    removeTrackForRendererById(trackId);
+    externalTrack.dispose();
+  }
 
   public void getUserMedia(ConstraintsMap constraints, Result result) {
     String streamId = getNextStreamUUID();
@@ -1721,6 +1833,11 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   }
 
   public void trackDispose(final String trackId) {
+    if (externalVideoTracks.containsKey(trackId)) {
+      disposeExternalVideoTrack(trackId);
+      return;
+    }
+
     LocalTrack track;
     synchronized (localTracks) {
       track = localTracks.get(trackId);
@@ -2131,15 +2248,19 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   }
 
   public void streamDispose(final MediaStream stream) {
-    List<VideoTrack> videoTracks = stream.videoTracks;
+    List<VideoTrack> videoTracks = new ArrayList<>(stream.videoTracks);
     for (VideoTrack track : videoTracks) {
+      if (externalVideoTracks.containsKey(track.id())) {
+        disposeExternalVideoTrack(track.id());
+        continue;
+      }
       synchronized (localTracks) {
         localTracks.remove(track.id());
       }
       getUserMediaImpl.removeVideoCapturer(track.id());
       stream.removeTrack(track);
     }
-    List<AudioTrack> audioTracks = stream.audioTracks;
+    List<AudioTrack> audioTracks = new ArrayList<>(stream.audioTracks);
     for (AudioTrack track : audioTracks) {
       synchronized (localTracks) {
         localTracks.remove(track.id());
