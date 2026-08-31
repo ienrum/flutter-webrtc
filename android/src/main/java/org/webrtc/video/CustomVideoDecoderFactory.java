@@ -87,11 +87,8 @@ public class CustomVideoDecoderFactory implements VideoDecoderFactory {
         if (hardwareDecoder == null) {
             return null;
         }
-        VideoDecoder softwareDecoder =
-                platformSoftwareVideoDecoderFactory.createDecoder(videoCodecInfo);
-        return softwareDecoder == null
-                ? hardwareDecoder
-                : new VideoDecoderFallback(softwareDecoder, hardwareDecoder);
+        // Diagnostics branch: keep the Java path so the SPS probe sees frames.
+        return new SpsProbeVideoDecoder(hardwareDecoder);
     }
 
     @Override
