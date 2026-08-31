@@ -74,11 +74,35 @@ NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* motifyH264ProfileLevelId(
   return newCodecs;
 }
 
+NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* capH264LevelForEncode(
+    NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* codecs) {
+  // Diagnostics A/B: advertise H.264 encode at level 3.1 so the negotiated
+  // codec maps to kVTProfileLevel_H264_*_3_1 and VideoToolbox declares a
+  // small DPB (max_num_ref_frames=1) instead of the device-max level.
+  NSMutableArray* newCodecs = [[NSMutableArray alloc] init];
+  for (RTC_OBJC_TYPE(RTCVideoCodecInfo) * info in codecs) {
+    if ([info.name isEqualToString:kRTCVideoCodecH264Name]) {
+      NSString* hexString = info.parameters[@"profile-level-id"];
+      RTCH264ProfileLevelId* profileLevelId =
+          [[RTCH264ProfileLevelId alloc] initWithHexString:hexString];
+      RTCH264ProfileLevelId* cappedProfileLevelId =
+          [[RTCH264ProfileLevelId alloc] initWithProfile:profileLevelId.profile
+                                                   level:RTCH264Level3_1];
+      NSMutableDictionary* parametersCopy = [[NSMutableDictionary alloc] init];
+      [parametersCopy addEntriesFromDictionary:info.parameters];
+      [parametersCopy setObject:[cappedProfileLevelId hexString] forKey:@"profile-level-id"];
+      [newCodecs addObject:[[RTCVideoCodecInfo alloc] initWithName:kRTCVideoCodecH264Name
+                                                        parameters:parametersCopy]];
+    } else {
+      [newCodecs addObject:info];
+    }
+  }
+  return newCodecs;
+}
+
 @implementation VideoEncoderFactory
 - (NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>*)supportedCodecs {
-  // Diagnostics A/B: keep the default H.264 profile-level for the encoder so
-  // VideoToolbox declares a small DPB. The decoder factory keeps the raise.
-  return [super supportedCodecs];
+  return capH264LevelForEncode([super supportedCodecs]);
 }
 @end
 
@@ -91,8 +115,7 @@ NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* motifyH264ProfileLevelId(
 
 @implementation VideoEncoderFactorySimulcast
 - (NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>*)supportedCodecs {
-  // Diagnostics A/B: see VideoEncoderFactory above.
-  return [super supportedCodecs];
+  return capH264LevelForEncode([super supportedCodecs]);
 }
 @end
 
