@@ -14,7 +14,7 @@ class NativeLogsListener {
 
   static final NativeLogsListener instance = NativeLogsListener._internal();
   Logger? _logger;
-  String _severity = 'none';
+  String _severity = 'info';
 
   String get severity => _severity;
 
