@@ -76,8 +76,9 @@ NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* motifyH264ProfileLevelId(
 
 @implementation VideoEncoderFactory
 - (NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>*)supportedCodecs {
-  NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo)*>* codecs = [super supportedCodecs];
-  return motifyH264ProfileLevelId(codecs);
+  // Diagnostics A/B: keep the default H.264 profile-level for the encoder so
+  // VideoToolbox declares a small DPB. The decoder factory keeps the raise.
+  return [super supportedCodecs];
 }
 @end
 
@@ -90,8 +91,8 @@ NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>* motifyH264ProfileLevelId(
 
 @implementation VideoEncoderFactorySimulcast
 - (NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo) *>*)supportedCodecs {
-  NSArray<RTC_OBJC_TYPE(RTCVideoCodecInfo)*>* codecs = [super supportedCodecs];
-  return motifyH264ProfileLevelId(codecs);
+  // Diagnostics A/B: see VideoEncoderFactory above.
+  return [super supportedCodecs];
 }
 @end
 
