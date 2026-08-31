@@ -145,10 +145,8 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
   public static class LogSink implements Loggable {
     @Override
     public void onLogMessage(String message, Severity sev, String tag) {
-      ConstraintsMap params = new ConstraintsMap();
-      params.putString("event", "onLogData");
-      params.putString("data", message);
-      FlutterWebRTCPlugin.sharedSingleton.sendEvent(params.toMap());
+      // Diagnostics: write native logs straight to logcat, skip the Dart channel.
+      Log.i("webrtc-native", tag + ": " + message);
     }
   }
 
@@ -409,7 +407,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
           enableBypassVoiceProcessing = (boolean)options.get("bypassVoiceProcessing");
         }
 
-        Severity logSeverity = Severity.LS_NONE;
+        Severity logSeverity = Severity.LS_INFO;
         if (constraintsMap.hasKey("logSeverity")
                 && constraintsMap.getType("logSeverity") == ObjectType.String) {
           String logSeverityStr = constraintsMap.getString("logSeverity");
