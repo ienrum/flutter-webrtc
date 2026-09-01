@@ -87,11 +87,8 @@ public class CustomVideoDecoderFactory implements VideoDecoderFactory {
         if (hardwareDecoder == null) {
             return null;
         }
-        VideoDecoder softwareDecoder =
-                platformSoftwareVideoDecoderFactory.createDecoder(videoCodecInfo);
-        return softwareDecoder == null
-                ? hardwareDecoder
-                : new VideoDecoderFallback(softwareDecoder, hardwareDecoder);
+        // Diagnostics: keep the Java decoder so the pace probe can observe it.
+        return new DecodePaceProbe(hardwareDecoder);
     }
 
     @Override
