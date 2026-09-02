@@ -16,7 +16,7 @@
  */
 
 // 0 leaves WebRTC untouched, for measuring the same build without the cap.
-static const int32_t kKTalkReferenceBufferCount = 1;
+static const int32_t kKTalkReferenceBufferCount = 2;
 
 static IMP gOriginalEncode = NULL;
 static const void *kAppliedSessionKey = &kAppliedSessionKey;
